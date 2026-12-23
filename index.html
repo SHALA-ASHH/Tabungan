@@ -75,11 +75,13 @@ th:first-child,td:first-child{text-align:left}.no{color:var(--warn);font-weight:
   <div class="row"><input type="password" id="pin" placeholder="PIN" autocomplete="current-password"><button id="masuk">Masuk</button><button id="keluar" hidden>Keluar</button></div>
   <div class="mute" id="msg3" role="status"></div></div>
 <footer class="mute" style="text-align:center;margin-top:24px">&copy; <span id="tahun"></span> <span id="pemilik"></span>. Hak cipta dilindungi.</footer>
+<dialog id="dlg" style="background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:320px">
+  <form method="dialog"><p id="tanya"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button value="tidak" autofocus>Tidak</button><button class="pri" value="ya">Ya</button></div></form></dialog>
 </main>
 
 <script>
 // ===== GANTI DUA BARIS INI =====
-const PEMILIK='SHALA';
+const PEMILIK='Shala';
 const API_URL='https://script.google.com/macros/s/AKfycbwLC1RX9V-LKe0ETssG8OubXaw6sOQzFPbS-3ELGmjzS-KCM6JjXNfpyPZoDJX7ancC/exec';
 // ===============================
 const $=id=>document.getElementById(id);
@@ -97,9 +99,11 @@ function tr(cells){const r=el('tr');cells.forEach(c=>r.append(c instanceof Node?
 const signed=t=>t.type==='tarik'?-t.amount:t.amount;
 const sum=a=>a.reduce((s,n)=>s+n,0);
 const nameOf=id=>id==='kas'?'Kas bersama':(members.find(m=>m.id===id)||{nama:'(dihapus)'}).nama;
-function confirmBtn(label,act){
-  const b=el('button',label,'sm');let armed;
-  b.onclick=()=>{if(!armed){armed=true;b.textContent='Yakin?';setTimeout(()=>{armed=false;b.textContent=label},3000);return}act()};
+function confirmBtn(label,act,tanya){
+  const b=el('button',label,'sm');
+  b.type='button';
+  b.onclick=()=>{$('tanya').textContent=tanya;const d=$('dlg');d.returnValue='';
+    d.onclose=()=>{if(d.returnValue==='ya')act()};d.showModal()};
   return b}
 const fail=box=>e=>{$(box).textContent='Gagal menyimpan. Coba lagi.';console.error(e)};
 
@@ -122,7 +126,8 @@ function render(){
 
   const rows=inMonth.slice().sort((a,b)=>b.date.localeCompare(a.date)||(b.at||0)-(a.at||0));
   $('tTx').replaceChildren(...rows.map(t=>{const act=el('td');
-    if(canEdit)act.append(confirmBtn('Hapus',()=>db.doc('tx/'+t.id).delete().catch(fail('msg'))));
+    if(canEdit)act.append(confirmBtn('Hapus',()=>db.doc('tx/'+t.id).delete().catch(fail('msg')),
+      'Hapus '+(t.type==='tarik'?'penarikan ':'setoran ')+rp(t.amount)+' '+nameOf(t.memberId)+'?'));
     return tr([t.date.split('-').reverse().join('/'),nameOf(t.memberId),t.note||'',el('td',rp(signed(t)),t.type==='tarik'?'no':'yes'),act])}));
   if(!rows.length)$('tTx').append(tr(['Belum ada transaksi']));
 
@@ -147,7 +152,7 @@ function renderNames(){
     i.onchange=()=>{const v=i.value.trim();if(v)db.doc('members/'+x.id).update({nama:v}).catch(fail('msg2'))};
     row.append(i,confirmBtn('Hapus',()=>{
       if(txs.some(t=>t.memberId===x.id)){$('msg2').textContent=x.nama+' punya riwayat transaksi, jadi tidak bisa dihapus.';return}
-      db.doc('members/'+x.id).delete().catch(fail('msg2'))}));
+      db.doc('members/'+x.id).delete().catch(fail('msg2'))},'Hapus anggota '+x.nama+'?'));
     return row}))}
 
 function show(v){view=v;
@@ -180,18 +185,30 @@ let pin=sessionStorage.getItem('pin')||'';
 async function api(body){
   const r=await fetch(API_URL,body?{method:'POST',body:JSON.stringify({...body,pin})}:undefined);
   const j=await r.json();if(!j.ok)throw new Error(j.error);return j}
+let data={},pending_w=0,seq=0;
+function apply(){
+  members=Object.entries(data.members||{}).map(([id,v])=>({id,...v})).sort((a,b)=>(a.at||0)-(b.at||0));
+  txs=Object.entries(data.tx||{}).map(([id,v])=>({id,...v}));
+  target=data.settings?.main?.target||0;
+  if(document.activeElement!==$('target'))$('target').value=target||'';
+  got.members=got.tx=true;render()}
+const simpan=()=>{try{localStorage.setItem('tabungan-data',JSON.stringify(data))}catch(e){}};
 async function load(){
+  const s0=seq;
   try{
     const d=(await api()).data;
-    members=Object.entries(d.members||{}).map(([id,v])=>({id,...v})).sort((a,b)=>(a.at||0)-(b.at||0));
-    txs=Object.entries(d.tx||{}).map(([id,v])=>({id,...v}));
-    target=d.settings?.main?.target||0;
-    if(document.activeElement!==$('target'))$('target').value=target||'';
-    got.members=got.tx=true;render();
+    if(pending_w||s0!==seq)return;
+    data=d;simpan();apply();
     $('state').textContent=canEdit?'Mode bendahara':'Hanya lihat';
   }catch(e){$('state').textContent='Gagal memuat data. Cek API_URL dan koneksi.';console.error(e)}
 }
-const write=async(op,col,id,data)=>{await api({op,col,id,data});await load()};
+const write=async(op,col,id,d)=>{
+  const c=data[col]=data[col]||{};
+  if(op==='delete')delete c[id];else c[id]=op==='update'?{...c[id],...d}:d;
+  pending_w++;seq++;apply();$('state').textContent='Menyimpan…';
+  try{await api({op,col,id,data:d});simpan()}
+  finally{pending_w--;if(!pending_w)load()}
+};
 const ref=(col,id)=>({set:d=>write('set',col,id,d),update:d=>write('update',col,id,d),delete:()=>write('delete',col,id)});
 db={doc:p=>ref(...p.split('/')),collection:col=>({add:d=>write('set',col,Date.now().toString(36)+Math.random().toString(36).slice(2,8),d)})};
 
@@ -200,11 +217,12 @@ function mode(on){canEdit=on;
   $('pin').hidden=$('masuk').hidden=on;$('keluar').hidden=!on;
   if(!on&&(view==='catat'||view==='atur'))show('anggota');
   $('state').textContent=on?'Mode bendahara':'Hanya lihat';render()}
-$('masuk').onclick=async()=>{pin=$('pin').value;
+$('masuk').onclick=async()=>{pin=$('pin').value;$('msg3').textContent='Memeriksa PIN…';
   try{await api({op:'cek'});sessionStorage.setItem('pin',pin);$('pin').value='';$('msg3').textContent='';mode(true)}
   catch(e){pin='';$('msg3').textContent=e.message}};
 $('keluar').onclick=()=>{pin='';sessionStorage.removeItem('pin');mode(false)};
-mode(!!pin);load();setInterval(load,60000);
+try{const c=JSON.parse(localStorage.getItem('tabungan-data'));if(c){data=c;apply()}}catch(e){}
+mode(!!pin);if(got.tx)$('state').textContent='Memperbarui data…';load();setInterval(load,60000);
 </script>
 </body>
 </html>
