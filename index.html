@@ -76,7 +76,7 @@ async function kirim(body,konfirmasi,sukses){
     const j=await api(body);
     if(j.token){token=j.token;sessionStorage.setItem('token',token);tab=''}
     S=j.state;$('status').textContent=sukses||'';gambar();
-    if(j.hasil&&j.hasil.rahasia)await tanya('ID rahasia untuk '+j.hasil.nama+':\n\n'+j.hasil.rahasia+'\n\nKode grup: '+S.grup+'\n\nID ini hanya tampil sekali. Berikan hanya ke orangnya.',true);
+    if(j.hasil&&j.hasil.rahasia)await tanya('ID rahasia untuk '+j.hasil.nama+':\n\n'+j.hasil.rahasia+'\n\nKode grup: '+S.grup+'\n\nBerikan hanya ke orangnya. Bisa dilihat lagi di menu Kelola.',true);
     return true;
   }catch(e){
     if(e.kode==='sesi')keluar(e.message);
@@ -142,6 +142,13 @@ function ubahTarget(a){
   return[i,h('button',{onclick:()=>kirim({op:'target',id:a.id,target:angka(i.value)},'Simpan target '+rp(angka(i.value))+' untuk '+a.nama+'?','Target tersimpan.')},'Simpan target')];
 }
 
+function kodeRahasia(a){
+  if(!a.rahasia)return h('span',{class:'mute'},'ID belum tersimpan, tekan Reset ID');
+  let tampil=false;const teks=h('span',{class:'mute'},'ID: ••••••••');
+  const b=h('button',{class:'sm',onclick:()=>{tampil=!tampil;teks.textContent='ID: '+(tampil?a.rahasia:'••••••••');b.textContent=tampil?'Sembunyikan':'Lihat ID'}},'Lihat ID');
+  return[teks,b];
+}
+
 function halamanPengelola(){
   const tunggu=S.transaksi.filter(t=>t.status==='menunggu');
   const daftarTab=[['anggota','Anggota'],['minta','Permintaan ('+tunggu.length+')'],['catat','Catat'],['riwayat','Riwayat'],['rekap','Rekap'],['kelola','Kelola']];
@@ -164,7 +171,7 @@ function halamanPengelola(){
     isi=card('Kelola anggota',h('p',{class:'mute'},'Kode grup: '+S.grup+'. Anggota masuk dengan kode ini dan ID rahasianya.'),
       h('div',{class:'item'},baru,h('button',{class:'pri',onclick:()=>{const v=baru.value.trim();if(v)kirim({op:'tambahAnggota',nama:v},'Tambahkan anggota "'+v+'"?','Anggota ditambahkan.')}},'Tambah anggota')),
       S.anggota.map(a=>{const n=h('input',{value:a.nama,maxlength:40,'aria-label':'Nama tampilan'});
-        return h('div',{class:'item'},n,h('button',{onclick:()=>kirim({op:'ubahNama',id:a.id,nama:n.value},'Ubah nama "'+a.nama+'" jadi "'+n.value+'"?','Nama diubah.')},'Simpan nama'),
+        return h('div',{class:'item'},h('b',{},a.nama),...[kodeRahasia(a)].flat(),n,h('button',{onclick:()=>kirim({op:'ubahNama',id:a.id,nama:n.value},'Ubah nama "'+a.nama+'" jadi "'+n.value+'"?','Nama diubah.')},'Simpan nama'),
           ubahTarget(a),h('button',{onclick:()=>kirim({op:'resetId',id:a.id},'Buat ID rahasia baru untuk '+a.nama+'? ID lama tidak berlaku lagi.')},'Reset ID'),
           h('button',{onclick:()=>kirim({op:'hapusAnggota',id:a.id},'Hapus anggota '+a.nama+'?','Anggota dihapus.')},'Hapus'))}));
   }
@@ -173,15 +180,13 @@ function halamanPengelola(){
 
 function halamanAnggota(){
   const a=S.anggota[0],p=persen(a);
-  const daftarTab=[['ajukan','Ajukan'],['status','Status permintaan'],['rekap','Rekap saya'],['target','Target saya']];
+  const daftarTab=[['ajukan','Ajukan'],['status','Status permintaan'],['rekap','Rekap saya']];
   if(!tab)tab='ajukan';
   let isi;
   if(tab==='ajukan')isi=formTransaksi(false);
-  if(tab==='status')isi=card('Status permintaan dan riwayat',tabel(['Tanggal','Jenis','Jumlah','Status','Keterangan',''],
-    urut(S.transaksi).map(t=>[tgl(t.date),jenis[t.type],rp(t.amount),lencana(t),t.alasan||t.note||'',
-      t.status==='menunggu'?h('button',{class:'sm',onclick:()=>kirim({op:'batalkan',id:t.id},'Batalkan permintaan '+rp(t.amount)+'?','Dibatalkan.')},'Batalkan'):''])));
+  if(tab==='status')isi=card('Status permintaan dan riwayat',tabel(['Tanggal','Jenis','Jumlah','Status','Keterangan'],
+    urut(S.transaksi).map(t=>[tgl(t.date),jenis[t.type],rp(t.amount),lencana(t),t.alasan||t.note||''])));
   if(tab==='rekap')isi=rekap();
-  if(tab==='target')isi=card('Target menabung saya',h('div',{class:'item'},ubahTarget(a)));
   return[h('div',{class:'stats'},stat('Saldo saya',rp(saldo(a.id))),stat('Nabung bulan dipilih',rp(total('setor',bulan,a.id))),
     stat('Target saya',a.target?p+'%':'Belum diatur',garis(p),h('div',{class:'mute'},a.target?(saldo(a.id)>=a.target?'Tercapai':'Kurang '+rp(a.target-saldo(a.id))):''))),menu(daftarTab),isi];
 }
